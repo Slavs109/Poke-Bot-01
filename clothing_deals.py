@@ -7,9 +7,9 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-SUBREDDITS = ("frugalmalefashion", "RunningShoeGeeks", "SneakerDeals", "deals")
+SUBREDDITS = ("frugalmalefashion", "RunningShoeGeeks", "SneakerDeals", "midsoledeals", "DailyRedditDeals", "deals")
 ATOM = {"a": "http://www.w3.org/2005/Atom"}
-APPAREL = re.compile(r"\b(men|mens|men's|shirt|shirts|jeans|pants|jacket|hoodie|sneakers|shoes|boots|shorts|polo|sweater|apparel|clothing)\b", re.I)
+APPAREL = re.compile(r"\b(men|mens|men's|shirt|shirts|jeans|pants|jacket|hoodie|hoodies|fleece|sweatshirt|sweatshirts|sneakers|shoes|boots|shorts|polo|sweater|sweaters|apparel|clothing)\b", re.I)
 EXCLUDE = re.compile(r"\b(women|womens|women's|kids|children|girls|boys|expired|sold out)\b", re.I)
 DISCOUNT = re.compile(r"\b(\d{2})\s*%\s*(?:off|discount)", re.I)
 PRICE_PAIR = re.compile(r"\$\s*(\d+(?:\.\d{1,2})?)\s*(?:\(|,?\s*(?:was|reg(?:ular)?\.?|originally|from)\s*)\$\s*(\d+(?:\.\d{1,2})?)", re.I)
