@@ -7,7 +7,7 @@ import urllib.request
 import urllib.error
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from clothing_deals import APPAREL, EXCLUDE
+from clothing_deals import APPAREL, EXCLUDE, deal_details
 
 FEEDS = {
     "Slickdeals": "https://slickdeals.net/rss.php",
@@ -25,10 +25,10 @@ def parse(data, source, minimum=50):
         link = item.findtext("link", "")
         if not link.startswith("https://") or not MEN.search(title) or not APPAREL.search(title) or EXCLUDE.search(title):
             continue
-        discounts = [int(x) for x in PERCENT.findall(title)]
-        if not discounts or max(discounts) < minimum:
+        details = deal_details(title, minimum)
+        if not details:
             continue
-        yield {"source":source,"title":title,"description":description,"url":link,"published":item.findtext("pubDate",""),"advertised_max_discount":max(discounts),"verified":False,"availability":"unknown"}
+        yield {"source":source,"title":title,"description":description,"url":link,"published":item.findtext("pubDate",""),"advertised_max_discount":details["discount"],**details,"verified":False,"availability":"unknown"}
 def scan():
     deals, errors, sources = [], [], []
     for name, url in FEEDS.items():
