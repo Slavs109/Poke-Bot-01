@@ -270,6 +270,7 @@ public final class Sources {
     private static final Pattern SFCC_SAVINGS = Pattern.compile("(\\d{1,2})% Total Savings");
     private static final Pattern PROMO = Pattern.compile("promotional-message[^>]*>(.*?)</div>", Pattern.DOTALL);
     private static final Pattern EXTRA = Pattern.compile("(?i)extra\\s+(\\d{1,2})%\\s*off");
+    private static final Pattern CATALOG_ID = Pattern.compile("/(\\d{7,})\\.html");
     private static final Pattern MONEY = Pattern.compile("\\$([0-9,]+\\.[0-9]{2})");
 
     /** Parses Boot Barn / Sheplers product tiles: name, link, original (struck) and final price, stated savings, tile promo. */
@@ -291,8 +292,8 @@ public final class Sources {
             double sale = Text.money(money.group(1));
             if (money.find()) continue; // price range - discount is ambiguous
             Deal d = retailerDeal(name, Text.unescape(n.group(1)), source, retailer, Text.money(o), sale);
-            String pid = t.substring(0, Math.max(0, t.indexOf('"')));
-            if (pid.matches("\\d{6,}")) d.productKey = "shp-catalog:" + pid;
+            String pid = Text.first(CATALOG_ID, d.url, 1);
+            if (pid != null) d.productKey = "shp-catalog:" + pid;
             String stated = Text.first(SFCC_SAVINGS, t, 1);
             if (stated != null && Math.abs(Integer.parseInt(stated) - d.discount) > 2) {
                 d.verified = false;
