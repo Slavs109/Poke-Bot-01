@@ -26,6 +26,8 @@ public final class Deal {
     /** Epoch millis the post was published; 0 for live retailer listings. */
     public long published;
     public String note = "";
+    /** Shared product id across sister stores (Boot Barn / Sheplers use the same catalog); empty if none. */
+    public String productKey = "";
 
     /** Final price if the extra promo stacks on the sale price; 0 when no extra promo. */
     public double stackedPrice() {
@@ -39,6 +41,7 @@ public final class Deal {
 
     /** Key used to collapse the same product reported by several sources. */
     public String dedupeKey() {
+        if (!productKey.isEmpty()) return "p:" + productKey;
         String link = !direct.isEmpty() ? direct : (verified ? url : "");
         if (!link.isEmpty()) {
             String k = link.toLowerCase(Locale.US).replaceFirst("^https?://(www\\.)?", "");

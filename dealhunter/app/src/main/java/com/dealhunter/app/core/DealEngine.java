@@ -120,6 +120,7 @@ public final class DealEngine {
 
     private static boolean better(Deal a, Deal b) {
         if (a.verified != b.verified) return a.verified;
-        return a.discount > b.discount;
+        if (a.discount != b.discount) return a.discount > b.discount;
+        return a.sale > 0 && b.sale > 0 && a.sale < b.sale;
     }
 }

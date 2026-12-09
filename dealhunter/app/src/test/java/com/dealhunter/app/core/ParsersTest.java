@@ -76,6 +76,14 @@ public class ParsersTest {
         assertEquals("Cowboy & Western Boots", b.category);
     }
 
+    @Test public void sisterStoresCollapseToCheapest() {
+        List<Deal> all = new ArrayList<>(Sources.parseSfccTiles(BOOTBARN_TILE, "Boot Barn", "Boot Barn"));
+        all.addAll(Sources.parseSfccTiles(BOOTBARN_TILE.replace("$99.97", "$99.00").replace("www.bootbarn.com", "www.sheplers.com"), "Sheplers", "Sheplers"));
+        List<Deal> out = DealEngine.dedupe(DealEngine.keep(all, System.currentTimeMillis()));
+        assertEquals(1, out.size());
+        assertEquals(99.00, out.get(0).sale, 0.001);
+    }
+
     @Test public void ariatTiles() {
         String tile = "<div class=\"product-tile-container js-product-tile\" data-pid=\"10031424\" data-master-id=\"P20685_M_APP\" data-product-name=\"New Team Softshell Jacket\" >"
                 + "<div data-datalayer=\"{&quot;item_category&quot;:&quot;Men&quot;,&quot;productUrl&quot;:&quot;https://www.ariat.com/P20685_M_APP.html?dwvar_P20685__M__APP_color=BLACK&quot;}\">"

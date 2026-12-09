@@ -177,6 +177,8 @@ public final class Sources {
 
     public static final class RssSource extends Source {
         private final boolean mensImplied;
+        /** Optional: post must mention this (e.g. the store), to keep brand searches on-target. */
+        Pattern mustMention;
 
         public RssSource(String name, boolean mensImplied, String... urls) {
             super(name, "Community", urls);
@@ -186,8 +188,19 @@ public final class Sources {
         @Override protected List<Deal> parse(Http http, String url) throws Exception {
             List<Feed> items = parseFeed(http.get(url, "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5", Http.BROWSER_UA));
             rawItems = items.size();
+            if (mustMention != null) {
+                List<Feed> on = new ArrayList<>();
+                for (Feed f : items) if (mustMention.matcher(f.title + " " + f.html).find()) on.add(f);
+                items = on;
+            }
             return postsToDeals(items, name, mensImplied);
         }
+    }
+
+    public static RssSource slickdealsSearch(String label, String query, String mustMention) {
+        RssSource s = slickdealsSearch(label, query);
+        s.mustMention = Pattern.compile(mustMention, Pattern.CASE_INSENSITIVE);
+        return s;
     }
 
     public static RssSource slickdealsSearch(String label, String query) {
@@ -278,6 +291,8 @@ public final class Sources {
             double sale = Text.money(money.group(1));
             if (money.find()) continue; // price range - discount is ambiguous
             Deal d = retailerDeal(name, Text.unescape(n.group(1)), source, retailer, Text.money(o), sale);
+            String pid = t.substring(0, Math.max(0, t.indexOf('"')));
+            if (pid.matches("\\d{6,}")) d.productKey = "shp-catalog:" + pid;
             String stated = Text.first(SFCC_SAVINGS, t, 1);
             if (stated != null && Math.abs(Integer.parseInt(stated) - d.discount) > 2) {
                 d.verified = false;
@@ -379,13 +394,15 @@ public final class Sources {
         @Override protected List<Deal> parse(Http http, String url) throws Exception {
             List<Deal> out = new ArrayList<>();
             rawItems = 0;
-            for (int p = 0; p < 3; p++) {
+            int start = 0;
+            for (int p = 0; p < 4; p++) {
                 String html;
-                try { html = http.get(url + "?sz=96&start=" + (p * 96), "text/html", Http.BROWSER_UA); }
+                try { html = http.get(url + "?sz=96&start=" + start, "text/html", Http.BROWSER_UA); }
                 catch (IOException e) { if (p == 0) throw e; break; }
                 int tiles = html.split("class=\"product-tile-container").length - 1;
                 if (tiles == 0) { if (p == 0) throw new IOException("No product tiles in page"); break; }
                 rawItems += tiles;
+                start += tiles;
                 out.addAll(parseAriat(html, name));
             }
             return out;
@@ -483,17 +500,17 @@ public final class Sources {
         s.add(new AmericanEagleSource());
         s.add(new RalphLaurenSource());
         s.add(new RedditSource("frugalmalefashion", true));
-        s.add(new RedditSource("deals", false));
         s.add(new RssSource("Slickdeals Frontpage", false, "https://slickdeals.net/newsearch.php?mode=frontpage&searcharea=deals&searchin=first&rss=1",
                 "https://slickdeals.net/rss.php", "https://feeds.feedburner.com/SlickdealsnetFP"));
         s.add(new RssSource("DealNews Men's Clothing", false, "https://www.dealnews.com/c202/Clothing-Accessories/Mens-Clothing/?rss=1",
                 "https://www.dealnews.com/c202/Clothing-Accessories/?rss=1"));
         s.add(new RssSource("DealNews Today", false, "https://www.dealnews.com/?rss=1", "https://www.dealnews.com/rss/todays-edition"));
         s.add(new RssSource("Ben's Bargains", false, "https://bensbargains.com/rss/"));
-        String[][] searches = {{"Boot Barn", "Boot Barn"}, {"Cavender's", "Cavenders"}, {"Buckle", "Buckle men's"}, {"Sheplers", "Sheplers"},
+        String[][] searches = {{"Boot Barn", "Boot Barn"}, {"Cavender's", "Cavenders"}, {"Sheplers", "Sheplers"},
                 {"Ariat", "Ariat"}, {"Tecovas", "Tecovas"}, {"Wrangler", "Wrangler"}, {"Ralph Lauren", "Ralph Lauren"}, {"Levi's", "Levi's"},
                 {"American Eagle", "American Eagle"}, {"Cowboy boots", "cowboy boots"}, {"Western wear", "western shirt"}, {"Men's clearance", "men's clearance"}};
         for (String[] q : searches) s.add(slickdealsSearch(q[0], q[1]));
+        s.add(slickdealsSearch("Buckle", "Buckle", "buckle\\.com|store-slug=\"buckle|\\bat buckle\\b|\\[buckle\\]"));
         return s;
     }
 }
