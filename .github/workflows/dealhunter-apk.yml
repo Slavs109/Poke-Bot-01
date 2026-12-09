@@ -1,12 +1,17 @@
 name: Build DealHunter APK
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 13 * * *'   # daily live source check
   push:
     paths:
       - 'dealhunter/**'
       - '.github/workflows/dealhunter-apk.yml'
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: dealhunter-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,8 +24,77 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle -p dealhunter assembleDebug
+
+      # ---- Stable signing key: secret if configured, otherwise one key generated once and kept in the Actions cache.
+      - name: Restore signing key
+        id: keycache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.dealhunter-signing
+          key: dealhunter-signing-v1
+      - name: Prepare signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.DEALHUNTER_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.DEALHUNTER_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DEALHUNTER_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.DEALHUNTER_KEY_PASSWORD }}
+        run: |
+          mkdir -p ~/.dealhunter-signing
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > ~/.dealhunter-signing/secret.jks
+            echo "DEALHUNTER_KEYSTORE_FILE=$HOME/.dealhunter-signing/secret.jks" >> "$GITHUB_ENV"
+            [ -n "$KS_PASS" ] && echo "DEALHUNTER_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+            [ -n "$KEY_ALIAS" ] && echo "DEALHUNTER_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            [ -n "$KEY_PASS" ] && echo "DEALHUNTER_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "Signing with DEALHUNTER_KEYSTORE_B64 secret" >> "$GITHUB_STEP_SUMMARY"
+          else
+            if [ ! -f ~/.dealhunter-signing/key.jks ]; then
+              keytool -genkeypair -keystore ~/.dealhunter-signing/key.jks -storepass dealhunter -keypass dealhunter \
+                -alias dealhunter -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=DealHunter, C=US"
+              echo "⚠️ New signing key generated for this build" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "DEALHUNTER_KEYSTORE_FILE=$HOME/.dealhunter-signing/key.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Save signing key
+        if: steps.keycache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.dealhunter-signing/key.jks
+          key: dealhunter-signing-v1
+
+      - name: Unit tests (offline parsers, filters, de-duplication)
+        run: gradle -p dealhunter testDebugUnitTest --tests 'com.dealhunter.app.core.ParsersTest'
+      - name: Live source test (real sites, same code as the app)
+        env:
+          DEALHUNTER_LIVE: 'true'
+        run: gradle -p dealhunter testDebugUnitTest --tests 'com.dealhunter.app.core.LiveSourcesTest' --rerun-tasks
+      - name: Publish live report
+        if: always()
+        run: |
+          f=dealhunter/build/live-report/live-report.md
+          if [ -f "$f" ]; then cat "$f" >> "$GITHUB_STEP_SUMMARY"; cat "$f"; else echo "No live report produced"; fi
+      - name: Build APK
+        if: github.event_name != 'schedule'
+        run: gradle -p dealhunter assembleDebug
+      - name: Signing certificate
+        if: github.event_name != 'schedule'
+        run: |
+          APK=dealhunter/app/build/outputs/apk/debug/app-debug.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | tee /tmp/cert.txt
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; grep -E 'SHA-256|DN' /tmp/cert.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+          "$BT/aapt2" dump badging "$APK" | head -1 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'schedule'
         with:
           name: DealHunter-APK
           path: dealhunter/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish APK release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp dealhunter/app/build/outputs/apk/debug/app-debug.apk DealHunter.apk
+          gh release delete dealhunter-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create dealhunter-latest DealHunter.apk --title "DealHunter 2.0.${GITHUB_RUN_NUMBER}" \
+            --notes-file dealhunter/build/live-report/live-report.md --latest=false --target "$GITHUB_SHA"

@@ -1,8 +1,140 @@
 package com.dealhunter.app;
-import android.app.*;import android.content.*;import androidx.work.*;import org.json.*;import java.net.*;import java.util.*;import java.util.regex.*;import javax.xml.parsers.*;import org.w3c.dom.*;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+
+import androidx.work.Worker;
+import androidx.work.WorkerParameters;
+
+import com.dealhunter.app.core.Deal;
+import com.dealhunter.app.core.DealEngine;
+import com.dealhunter.app.core.Http;
+import com.dealhunter.app.core.Sources;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
 public class DealWorker extends Worker {
- public DealWorker(Context c,WorkerParameters p){super(c,p);}
- public Result doWork(){return scan(getApplicationContext())?Result.success():Result.retry();}
- static synchronized boolean scan(Context c){android.content.SharedPreferences p=c.getSharedPreferences("deals",0);String[] names={"Slickdeals Frontpage","Slickdeals Popular","Slickdeals Hot Deals","DealNews Latest","DealNews Popular","Boot Barn via Slickdeals","Cavender's via Slickdeals","Buckle via Slickdeals","Sheplers via Slickdeals","Country Outfitter via Slickdeals","Ariat via Slickdeals","Tecovas via Slickdeals","Wrangler via Slickdeals","PBR Shop via Slickdeals","Pinto Ranch via Slickdeals"}, urls={"https://slickdeals.net/rss.php","https://slickdeals.net/newsearch.php?mode=popdeals&searcharea=deals&searchin=first&rss=1","https://slickdeals.net/newsearch.php?searchin=first&forumchoice%5B%5D=9&rss=1","https://www.dealnews.com/rss/todays-edition","https://content.dealnews.com/dealnews/rss/popular.xml","https://slickdeals.net/newsearch.php?searchin=first&rss=1&q=Boot%20Barn","https://slickdeals.net/newsearch.php?searchin=first&rss=1&q=Cavender's","https://slickdeals.net/newsearch.php?searchin=first&rss=1&q=Buckle","https://slickdeals.net/newsearch.php?searchin=first&rss=1&q=Sheplers","https://slickdeals.net/newsearch.php?searchin=first&rss=1&q=Country%20Outfitter","https://slickdeals.net/newsearch.php?searchin=first&rss=1&q=Ariat","https://slickdeals.net/newsearch.php?searchin=first&rss=1&q=Tecovas","https://slickdeals.net/newsearch.php?searchin=first&rss=1&q=Wrangler","https://slickdeals.net/newsearch.php?searchin=first&rss=1&q=PBR%20Shop","https://slickdeals.net/newsearch.php?searchin=first&rss=1&q=Pinto%20Ranch"};ArrayList<JSONObject> deals=new ArrayList<>();HashSet<String> seen=new HashSet<>();int ok=0;ArrayList<String> errors=new ArrayList<>();for(int i=0;i<urls.length;i++){try{URLConnection conn=new URL(urls[i]).openConnection();conn.setConnectTimeout(15000);conn.setReadTimeout(15000);conn.setRequestProperty("User-Agent","DealHunter/1.1");conn.setRequestProperty("Accept","application/rss+xml, application/atom+xml, application/xml, text/xml");if(conn instanceof HttpURLConnection){int code=((HttpURLConnection)conn).getResponseCode();if(code!=200)throw new java.io.IOException("HTTP "+code); }DocumentBuilderFactory f=DocumentBuilderFactory.newInstance();f.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);Document doc;try(java.io.InputStream in=conn.getInputStream()){doc=f.newDocumentBuilder().parse(in);}if(!doc.getDocumentElement().getTagName().equals("rss"))throw new java.io.IOException("Not RSS: "+doc.getDocumentElement().getTagName());NodeList items=doc.getElementsByTagName("item");for(int j=0;j<items.getLength();j++){Element e=(Element)items.item(j);String title=e.getElementsByTagName("title").item(0).getTextContent(), link=e.getElementsByTagName("link").item(0).getTextContent(), low=title.toLowerCase(Locale.US);NodeList desc=e.getElementsByTagName("description");int discount=ApparelFilter.discount(title,desc.getLength()>0?desc.item(0).getTextContent():"");if(discount<50||!link.startsWith("https://")||!seen.add(title.toLowerCase(Locale.US).replaceAll("\\s+"," ").trim()))continue;JSONObject deal=new JSONObject().put("title",title).put("url",link).put("source",names[i]).put("discount",discount).put("direct",PriceHistory.direct(e)).put("category","Clothing");PriceHistory.record(p,deal);deals.add(deal);}ok++;}catch(Exception e){errors.add(names[i]+": "+e.getClass().getSimpleName()+" "+String.valueOf(e.getMessage()));android.util.Log.w("DealHunter",names[i],e);}}
- deals.sort((a,b)->Integer.compare(b.optInt("discount"),a.optInt("discount")));if(ok==0){p.edit().putString("status","Sources unavailable · "+android.text.TextUtils.join(" | ",errors)).apply();return false;}JSONArray a=new JSONArray();for(JSONObject d:deals)a.put(d);p.edit().putString("results",a.toString()).putString("status",ok +"/"+urls.length+" feeds connected · "+deals.size()+" matches"+(errors.isEmpty()?"":" · Failed: "+android.text.TextUtils.join(" | ",errors))).apply();NotificationManager nm=c.getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel("deals","Exceptional deals",NotificationManager.IMPORTANCE_HIGH));for(JSONObject d:deals){String key="alert:"+d.optString("url");int n=d.optInt("discount");if(n<p.getInt("alert",70)||n<=p.getInt(key,0))continue;if(android.os.Build.VERSION.SDK_INT>=33&&c.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)continue;PendingIntent pi=PendingIntent.getActivity(c,0,new Intent(c,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);nm.notify(key.hashCode(),new Notification.Builder(c,"deals").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(n+"% advertised discount").setContentText(d.optString("title")).setStyle(new Notification.BigTextStyle().bigText(d.optString("title"))).setContentIntent(pi).setAutoCancel(true).build());p.edit().putInt(key,n).apply();}return true;}
+    /** A failed source may reuse its last good results for this long; older results are dropped as possibly expired. */
+    static final long LAST_GOOD_MAX_AGE = 12L * 3600 * 1000;
+
+    public DealWorker(Context c, WorkerParameters p) { super(c, p); }
+
+    @Override public Result doWork() {
+        return scan(getApplicationContext()) ? Result.success() : Result.retry();
+    }
+
+    static synchronized boolean scan(Context c) {
+        SharedPreferences p = c.getSharedPreferences("deals", 0);
+        long now = System.currentTimeMillis();
+        DealEngine.Report r = new DealEngine(new Http(), Sources.all()).run(now);
+        SharedPreferences.Editor e = p.edit();
+        List<Deal> pool = new ArrayList<>();
+        JSONArray statuses = new JSONArray();
+        int reused = 0;
+        for (DealEngine.Status s : r.statuses) {
+            try {
+                statuses.put(new JSONObject().put("name", s.name).put("kind", s.kind).put("ok", s.ok).put("raw", s.raw)
+                        .put("matches", s.matches).put("ms", s.ms).put("error", s.error).put("via", s.via));
+            } catch (Exception ignored) { }
+            if (s.ok) {
+                List<Deal> d = r.bySource.get(s.name);
+                pool.addAll(d);
+                e.putString("src:" + s.name, toJson(d).toString()).putLong("srcTime:" + s.name, now);
+            } else {
+                long t = p.getLong("srcTime:" + s.name, 0);
+                if (t > 0 && now - t < LAST_GOOD_MAX_AGE) {
+                    List<Deal> old = DealEngine.keep(fromJson(p.getString("src:" + s.name, "[]")), now);
+                    String when = new SimpleDateFormat("MMM d h:mm a", Locale.US).format(new Date(t));
+                    for (Deal d : old) d.note = (d.note.isEmpty() ? "" : d.note + " · ") + "From last successful check " + when;
+                    pool.addAll(old);
+                    reused++;
+                }
+            }
+        }
+        List<Deal> deals = DealEngine.dedupe(pool);
+        for (Deal d : deals) PriceHistory.record(p, d);
+        int ok = r.okCount();
+        String status = ok + "/" + r.statuses.size() + " sources OK · " + deals.size() + " deals ≥" + DealEngine.MIN_DISCOUNT + "%"
+                + (reused > 0 ? " · " + reused + " cached" : "") + " · " + new SimpleDateFormat("h:mm a", Locale.US).format(new Date(now));
+        if (ok == 0) status = "All sources failed – check your connection. Tap Sources for details.";
+        e.putString("statuses", statuses.toString()).putString("status", status);
+        e.putString("results", toJson(deals).toString());
+        e.apply();
+        notifyDeals(c, p, deals);
+        return ok > 0;
+    }
+
+    static void notifyDeals(Context c, SharedPreferences p, List<Deal> deals) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("deals", "Exceptional deals", NotificationManager.IMPORTANCE_HIGH));
+        if (android.os.Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        int threshold = p.getInt("alert", 70);
+        for (Deal d : deals) {
+            String key = "alert:" + d.url;
+            if (d.discount < threshold || d.discount <= p.getInt(key, 0)) continue;
+            String link = d.direct.isEmpty() ? d.url : d.direct;
+            PendingIntent pi = PendingIntent.getActivity(c, key.hashCode(), new Intent(Intent.ACTION_VIEW, Uri.parse(link)), PendingIntent.FLAG_IMMUTABLE);
+            String price = d.sale > 0 && d.original > 0 ? String.format(Locale.US, " · $%.2f (was $%.2f)", d.sale, d.original) : "";
+            nm.notify(key.hashCode(), new Notification.Builder(c, "deals").setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle(d.discount + "% off" + (d.verified ? " · verified" : "") + price)
+                    .setContentText(d.title).setStyle(new Notification.BigTextStyle().bigText(d.title + "\n" + d.source))
+                    .setContentIntent(pi).setAutoCancel(true).build());
+            p.edit().putInt(key, d.discount).apply();
+        }
+    }
+
+    static JSONArray toJson(List<Deal> deals) {
+        JSONArray a = new JSONArray();
+        for (Deal d : deals) {
+            try {
+                a.put(new JSONObject().put("title", d.title).put("url", d.url).put("direct", d.direct).put("source", d.source)
+                        .put("retailer", d.retailer).put("category", d.category).put("original", d.original).put("sale", d.sale)
+                        .put("extraPct", d.extraPct).put("promo", d.promo).put("discount", d.discount).put("verified", d.verified)
+                        .put("published", d.published).put("note", d.note));
+            } catch (Exception ignored) { }
+        }
+        return a;
+    }
+
+    static List<Deal> fromJson(String json) {
+        List<Deal> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(json);
+            for (int i = 0; i < a.length(); i++) out.add(fromJson(a.getJSONObject(i)));
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    static Deal fromJson(JSONObject o) {
+        Deal d = new Deal();
+        d.title = o.optString("title");
+        d.url = o.optString("url");
+        d.direct = o.optString("direct");
+        d.source = o.optString("source");
+        d.retailer = o.optString("retailer");
+        d.category = o.optString("category", "Clothing");
+        d.original = o.optDouble("original", 0);
+        d.sale = o.optDouble("sale", 0);
+        d.extraPct = o.optInt("extraPct");
+        d.promo = o.optString("promo");
+        d.discount = o.optInt("discount");
+        d.verified = o.optBoolean("verified");
+        d.published = o.optLong("published");
+        d.note = o.optString("note");
+        return d;
+    }
 }

@@ -1,3 +1,50 @@
 plugins { id 'com.android.application' }
-android { namespace 'com.dealhunter.app'; compileSdk 35; defaultConfig { applicationId 'com.dealhunter.app'; minSdk 26; targetSdk 35; versionCode 1; versionName '1.0' } }
-dependencies { implementation 'androidx.work:work-runtime:2.10.0' }
+
+// Stable signing so each new APK installs over the previous one. CI provides the keystore
+// (from the DEALHUNTER_KEYSTORE_B64 secret, or a key persisted in the Actions cache).
+// Local builds without these variables fall back to the normal Android debug key.
+def ksPath = System.getenv('DEALHUNTER_KEYSTORE_FILE')
+def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '0') as Integer
+
+android {
+    namespace 'com.dealhunter.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.dealhunter.app'
+        minSdk 26
+        targetSdk 35
+        versionCode 100 + runNumber
+        versionName "2.0.${runNumber}"
+    }
+    signingConfigs {
+        if (ksPath) {
+            dealhunter {
+                storeFile file(ksPath)
+                storePassword System.getenv('DEALHUNTER_KEYSTORE_PASSWORD') ?: 'dealhunter'
+                keyAlias System.getenv('DEALHUNTER_KEY_ALIAS') ?: 'dealhunter'
+                keyPassword System.getenv('DEALHUNTER_KEY_PASSWORD') ?: 'dealhunter'
+            }
+        }
+    }
+    buildTypes {
+        debug { if (ksPath) signingConfig signingConfigs.dealhunter }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions {
+        unitTests.returnDefaultValues = true
+        unitTests.all {
+            systemProperty 'live', System.getenv('DEALHUNTER_LIVE') ?: 'false'
+            systemProperty 'reportDir', rootProject.file('build/live-report').absolutePath
+            testLogging { events 'passed', 'failed', 'skipped'; showStandardStreams = true; exceptionFormat 'full' }
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.work:work-runtime:2.10.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
