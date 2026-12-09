@@ -1,0 +1,12 @@
+name: DealHunter source probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [dealhunter-live-sources]
+    paths: ['tools/probe_*']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/probe_sources.sh
