@@ -1,12 +1,8 @@
 name: DealHunter source probe
 on:
   workflow_dispatch:
-  push:
-    branches: [dealhunter-live-sources]
-    paths: ['tools/probe_*']
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: python3 tools/probe_tiles2.py
+      - run: ls -la ~/.android 2>&1 || true; echo "ANDROID_HOME=$ANDROID_HOME"; ls $ANDROID_HOME/build-tools | tail -2
