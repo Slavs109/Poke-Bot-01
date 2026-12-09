@@ -30,7 +30,7 @@ jobs:
         id: keycache
         uses: actions/cache/restore@v4
         with:
-          path: ~/.dealhunter-signing
+          path: ~/.dealhunter-signing/key.jks
           key: dealhunter-signing-v1
       - name: Prepare signing key
         env:
