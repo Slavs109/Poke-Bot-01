@@ -9,10 +9,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/probe_feeds.py
       - run: >
           python3 tools/probe_detail.py
           https://www.bootbarn.com/mens/clearance/ https://www.sheplers.com/clearance/ https://www.ariat.com/sale/mens/
           https://www.buckle.com/sale/men https://www.buckle.com/men/clearance https://www.tecovas.com/collections/sale
           https://www.ae.com/us/en/c/men/sale/cat7380002 https://www.ralphlauren.com/men-sale
-          https://www.bootbarn.com/on/demandware.store/Sites-bootbarn_us-Site/default/Search-UpdateGrid?cgid=clearance&start=0&sz=24
+          'https://www.bootbarn.com/on/demandware.store/Sites-bootbarn_us-Site/default/Search-UpdateGrid?cgid=clearance&start=0&sz=24'
